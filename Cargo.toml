@@ -1,0 +1,15 @@
+[package]
+name = "terminal-s"
+version = "0.1.0"
+edition = "2021"
+description = "A super simple serial terminal"
+authors = []
+
+[[bin]]
+name = "terminal-s"
+path = "src/main.rs"
+
+[dependencies]
+serialport = "4.3"
+crossterm = "0.27"
+anyhow = "1.0"
