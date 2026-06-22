@@ -173,7 +173,7 @@ fn run_terminal(
     if log_writer.is_some() {
         print_colored("Logging enabled\n", Color::Green);
     }
-    print_colored("Press Ctrl+] to exit\n\n", Color::DarkGrey);
+    print_colored("Press Ctrl+] or Ctrl+Q to exit\n\n", Color::DarkGrey);
 
     io::stdout().flush()?;
 
@@ -254,6 +254,21 @@ fn run_terminal(
                     ..
                 }) if modifiers.contains(KeyModifiers::CONTROL) => {
                     // Ctrl+] → exit
+                    break;
+                }
+                Event::Key(KeyEvent {
+                    code: KeyCode::Char('\x1d'),
+                    ..
+                }) => {
+                    // Raw Ctrl+] (0x1D) fallback — some terminals send this
+                    break;
+                }
+                Event::Key(KeyEvent {
+                    code: KeyCode::Char('q'),
+                    modifiers,
+                    ..
+                }) if modifiers.contains(KeyModifiers::CONTROL) => {
+                    // Ctrl+Q → alternative exit
                     break;
                 }
                 Event::Key(KeyEvent {
