@@ -317,19 +317,92 @@ fn run_terminal(
     Ok(())
 }
 
-fn parse_log_arg() -> Option<String> {
+struct CliArgs {
+    port: Option<String>,
+    baud: Option<u32>,
+    log: Option<String>,
+}
+
+fn print_usage() {
+    println!("Usage: terminal-s [OPTIONS]");
+    println!();
+    println!("Options:");
+    println!("  -p, --port <PORT>    Serial port (e.g. /dev/ttyUSB0)");
+    println!("  -b, --baud <RATE>    Baud rate (default: {})", DEFAULT_BAUD_RATE);
+    println!("  --log[=FILE]         Save log with timestamps (auto-named if no FILE)");
+    println!("  -h, --help           Show this help");
+}
+
+fn parse_args() -> CliArgs {
     let args: Vec<String> = env::args().collect();
-    for arg in &args[1..] {
-        if arg == "--log" {
-            // Auto-generate filename with local timestamp
-            let ts = Local::now().format("%Y-%m-%d_%H-%M-%S");
-            return Some(format!("term-rs_{}.log", ts));
+    let mut cli = CliArgs {
+        port: None,
+        baud: None,
+        log: None,
+    };
+
+    let mut i = 1;
+    while i < args.len() {
+        let arg = &args[i];
+        match arg.as_str() {
+            "-h" | "--help" => {
+                print_usage();
+                std::process::exit(0);
+            }
+            "-p" | "--port" => {
+                i += 1;
+                if i < args.len() {
+                    cli.port = Some(args[i].clone());
+                } else {
+                    eprintln!("Error: --port requires a value");
+                    std::process::exit(1);
+                }
+            }
+            "-b" | "--baud" => {
+                i += 1;
+                if i < args.len() {
+                    match args[i].parse::<u32>() {
+                        Ok(rate) => cli.baud = Some(rate),
+                        Err(_) => {
+                            eprintln!("Error: invalid baud rate '{}'", args[i]);
+                            std::process::exit(1);
+                        }
+                    }
+                } else {
+                    eprintln!("Error: --baud requires a value");
+                    std::process::exit(1);
+                }
+            }
+            "--log" => {
+                let ts = Local::now().format("%Y-%m-%d_%H-%M-%S");
+                cli.log = Some(format!("term-rs_{}.log", ts));
+            }
+            _ if arg.starts_with("--port=") => {
+                cli.port = Some(arg["--port=".len()..].to_string());
+            }
+            _ if arg.starts_with("--baud=") => {
+                let val = &arg["--baud=".len()..];
+                match val.parse::<u32>() {
+                    Ok(rate) => cli.baud = Some(rate),
+                    Err(_) => {
+                        eprintln!("Error: invalid baud rate '{}'", val);
+                        std::process::exit(1);
+                    }
+                }
+            }
+            _ if arg.starts_with("--log=") => {
+                cli.log = Some(arg["--log=".len()..].to_string());
+            }
+            other => {
+                eprintln!("Error: unknown argument '{}'", other);
+                print_usage();
+                std::process::exit(1);
+            }
         }
-        if let Some(path) = arg.strip_prefix("--log=") {
-            return Some(path.to_string());
-        }
+        i += 1;
     }
-    None
+
+    cli
 }
 
 fn main() {
@@ -345,8 +418,10 @@ fn main() {
     );
     print_colored("  A super simple serial terminal — written in Rust\n\n", Color::DarkGrey);
 
+    let cli = parse_args();
+
     // Parse --log argument
-    let log_file = match parse_log_arg() {
+    let log_file = match cli.log {
         Some(path) => {
             match OpenOptions::new().create(true).append(true).open(&path) {
                 Ok(f) => {
@@ -362,30 +437,38 @@ fn main() {
         None => None,
     };
 
-    // Discover ports
-    let ports = match list_ports() {
-        Ok(p) => p,
-        Err(e) => {
-            eprintln!("Error listing ports: {}", e);
-            std::process::exit(1);
+    // Port selection: use CLI arg or interactive
+    let port_name = if let Some(name) = cli.port {
+        print_colored(&format!("Port: {}\n", name), Color::Green);
+        name
+    } else {
+        let ports = match list_ports() {
+            Ok(p) => p,
+            Err(e) => {
+                eprintln!("Error listing ports: {}", e);
+                std::process::exit(1);
+            }
+        };
+        match select_port(&ports) {
+            Ok(name) => name,
+            Err(e) => {
+                eprintln!("Error selecting port: {}", e);
+                std::process::exit(1);
+            }
         }
     };
 
-    // Port selection
-    let port_name = match select_port(&ports) {
-        Ok(name) => name,
-        Err(e) => {
-            eprintln!("Error selecting port: {}", e);
-            std::process::exit(1);
-        }
-    };
-
-    // Baud rate selection
-    let baud_rate = match select_baud_rate() {
-        Ok(rate) => rate,
-        Err(e) => {
-            eprintln!("Error selecting baud rate: {}", e);
-            std::process::exit(1);
+    // Baud rate selection: use CLI arg or interactive
+    let baud_rate = if let Some(rate) = cli.baud {
+        print_colored(&format!("Baud rate: {}\n", rate), Color::Green);
+        rate
+    } else {
+        match select_baud_rate() {
+            Ok(rate) => rate,
+            Err(e) => {
+                eprintln!("Error selecting baud rate: {}", e);
+                std::process::exit(1);
+            }
         }
     };
 
