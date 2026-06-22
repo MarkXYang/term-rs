@@ -1,9 +1,12 @@
-use std::io::{self, Read, Write};
+use std::env;
+use std::fs::{File, OpenOptions};
+use std::io::{self, BufWriter, Read, Write};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
 use anyhow::{anyhow, Context, Result};
+use chrono::Local;
 use crossterm::{
     event::{self, Event, KeyCode, KeyEvent, KeyModifiers},
     execute,
@@ -150,9 +153,15 @@ fn open_port(port_name: &str, baud_rate: u32) -> Result<Box<dyn SerialPort>> {
         .with_context(|| format!("Failed to open port '{}' at {} baud", port_name, baud_rate))
 }
 
-fn run_terminal(port: Box<dyn SerialPort>, port_name: &str, baud_rate: u32) -> Result<()> {
+fn run_terminal(
+    port: Box<dyn SerialPort>,
+    port_name: &str,
+    baud_rate: u32,
+    log_file: Option<Arc<Mutex<BufWriter<File>>>>,
+) -> Result<()> {
     let port = Arc::new(Mutex::new(port));
     let port_reader = Arc::clone(&port);
+    let log_writer = log_file.clone();
 
     print_colored(
         &format!(
@@ -161,6 +170,9 @@ fn run_terminal(port: Box<dyn SerialPort>, port_name: &str, baud_rate: u32) -> R
         ),
         Color::Green,
     );
+    if log_writer.is_some() {
+        print_colored("Logging enabled\n", Color::Green);
+    }
     print_colored("Press Ctrl+] to exit\n\n", Color::DarkGrey);
 
     io::stdout().flush()?;
@@ -168,6 +180,9 @@ fn run_terminal(port: Box<dyn SerialPort>, port_name: &str, baud_rate: u32) -> R
     // Spawn reader thread: reads from serial port and prints to stdout
     let reader_handle = thread::spawn(move || {
         let mut buf = [0u8; 1024];
+        let mut line_buf = Vec::<u8>::new();
+        let mut at_line_start = true;
+
         loop {
             let result = {
                 let mut port = port_reader.lock().unwrap();
@@ -181,6 +196,37 @@ fn run_terminal(port: Box<dyn SerialPort>, port_name: &str, baud_rate: u32) -> R
                     // Write raw bytes to stdout — handles both text and binary-ish output
                     io::stdout().write_all(chunk).ok();
                     io::stdout().flush().ok();
+
+                    // Write to log file with local timestamps per line
+                    if let Some(ref log) = log_writer {
+                        for &byte in chunk {
+                            if at_line_start {
+                                let ts = Local::now().format("%Y-%m-%d %H:%M:%S%.3f");
+                                line_buf.extend_from_slice(
+                                    format!("[{}] ", ts).as_bytes(),
+                                );
+                                at_line_start = false;
+                            }
+                            line_buf.push(byte);
+                            if byte == b'\n' {
+                                if let Ok(mut w) = log.lock() {
+                                    w.write_all(&line_buf).ok();
+                                    w.flush().ok();
+                                }
+                                line_buf.clear();
+                                at_line_start = true;
+                            }
+                        }
+                        // Flush partial line (no newline yet)
+                        if !line_buf.is_empty() {
+                            if let Ok(mut w) = log.lock() {
+                                w.write_all(&line_buf).ok();
+                                w.flush().ok();
+                            }
+                            line_buf.clear();
+                            // Don't reset at_line_start — still mid-line
+                        }
+                    }
                 }
                 Err(ref e)
                     if e.kind() == io::ErrorKind::TimedOut
@@ -256,6 +302,21 @@ fn run_terminal(port: Box<dyn SerialPort>, port_name: &str, baud_rate: u32) -> R
     Ok(())
 }
 
+fn parse_log_arg() -> Option<String> {
+    let args: Vec<String> = env::args().collect();
+    for arg in &args[1..] {
+        if arg == "--log" {
+            // Auto-generate filename with local timestamp
+            let ts = Local::now().format("%Y-%m-%d_%H-%M-%S");
+            return Some(format!("term-rs_{}.log", ts));
+        }
+        if let Some(path) = arg.strip_prefix("--log=") {
+            return Some(path.to_string());
+        }
+    }
+    None
+}
+
 fn main() {
     print_colored(
         r#"
@@ -268,6 +329,23 @@ fn main() {
         Color::Cyan,
     );
     print_colored("  A super simple serial terminal — written in Rust\n\n", Color::DarkGrey);
+
+    // Parse --log argument
+    let log_file = match parse_log_arg() {
+        Some(path) => {
+            match OpenOptions::new().create(true).append(true).open(&path) {
+                Ok(f) => {
+                    print_colored(&format!("Log file: {}\n", path), Color::Green);
+                    Some(Arc::new(Mutex::new(BufWriter::new(f))))
+                }
+                Err(e) => {
+                    eprintln!("Warning: Could not open log file '{}': {}", path, e);
+                    None
+                }
+            }
+        }
+        None => None,
+    };
 
     // Discover ports
     let ports = match list_ports() {
@@ -306,7 +384,7 @@ fn main() {
     };
 
     // Run interactive terminal session
-    if let Err(e) = run_terminal(port, &port_name, baud_rate) {
+    if let Err(e) = run_terminal(port, &port_name, baud_rate, log_file) {
         disable_raw_mode().ok();
         eprintln!("Terminal error: {}", e);
         std::process::exit(1);
