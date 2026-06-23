@@ -1,4 +1,4 @@
-# term-s (Rust)
+# rterm
 
 A super simple serial terminal — a Rust reimplementation of [terminal-s](https://github.com/MarkXYang/terminal-s).
 
@@ -35,7 +35,7 @@ sudo dnf install systemd-devel
 
 ```bash
 git clone <this-repo>
-cd terminal-s
+cd term-rs
 cargo run --release
 ```
 
@@ -43,12 +43,12 @@ Or install globally:
 
 ```bash
 cargo install --path .
-terminal-s
+rterm
 ```
 
 ## Usage
 
-1. Launch `terminal-s`
+1. Launch `rterm`
 2. If multiple ports are found, select one by number
 3. Select baud rate (press Enter for default 115200)
 4. Start communicating — type commands, see responses

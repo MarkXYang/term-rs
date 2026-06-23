@@ -1,12 +1,12 @@
 [package]
-name = "terminal-s"
+name = "rterm"
 version = "0.1.0"
 edition = "2021"
 description = "A super simple serial terminal"
 authors = []
 
 [[bin]]
-name = "terminal-s"
+name = "rterm"
 path = "src/main.rs"
 
 [dependencies]

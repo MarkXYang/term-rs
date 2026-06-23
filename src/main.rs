@@ -324,7 +324,7 @@ struct CliArgs {
 }
 
 fn print_usage() {
-    println!("Usage: terminal-s [OPTIONS]");
+    println!("Usage: rterm [OPTIONS]");
     println!();
     println!("Options:");
     println!("  -p, --port <PORT>    Serial port (e.g. /dev/ttyUSB0)");
@@ -375,7 +375,7 @@ fn parse_args() -> CliArgs {
             }
             "--log" => {
                 let ts = Local::now().format("%Y-%m-%d_%H-%M-%S");
-                cli.log = Some(format!("term-rs_{}.log", ts));
+                cli.log = Some(format!("rterm_{}.log", ts));
             }
             _ if arg.starts_with("--port=") => {
                 cli.port = Some(arg["--port=".len()..].to_string());
@@ -408,11 +408,11 @@ fn parse_args() -> CliArgs {
 fn main() {
     print_colored(
         r#"
-  _____                   _____   _____ 
- |_   _|__ _ __ _ __ ___ |  __ \ / ____|
-   | |/ _ \ '__| '_ ` _ \| |__) | (___  
-   | |  __/ |  | | | | | |  _  / \___ \ 
-   |_|\___|_|  |_| |_| |_|_| \_\_____/ 
+       _                     
+  _ __| |_ ___ _ __ _ __ ___ 
+ | '__| __/ _ \ '__| '_ ` _ \
+ | |  | ||  __/ |  | | | | | |
+ |_|   \__\___|_|  |_| |_| |_|
 "#,
         Color::Cyan,
     );
